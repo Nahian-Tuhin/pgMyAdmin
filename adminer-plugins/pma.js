@@ -2,13 +2,45 @@
 
 function pmaNote(text, isError) {
 	const status = qs('#ajaxstatus');
-	const note = ce('div', {className: (isError ? 'error' : 'message'), textContent: text});
-	status.replaceChildren(note);
+	status.replaceChildren(ce('div', {className: (isError ? 'error' : 'message'), textContent: text}));
 	status.className = 'sticky';
-	if (!isError) {
-		setTimeout(() => note.remove(), 4000);
-	}
+	pmaNoteHide(status);
 }
+
+function pmaCloseButton(close) {
+	const button = ce('button', {type: 'button', className: 'pma-close', textContent: '×', title: 'Close', onclick: close});
+	button.setAttribute('aria-label', 'Close');
+	return button;
+}
+
+let pmaNoteTimer;
+
+/** Add the close button and hide the message after a while, not under the mouse */
+function pmaNoteHide(status) {
+	const hide = () => {
+		clearTimeout(pmaNoteTimer);
+		status.replaceChildren();
+		status.className = '';
+	};
+	const start = () => {
+		clearTimeout(pmaNoteTimer);
+		pmaNoteTimer = setTimeout(hide, qs('.error', status) ? 10000 : 4000);
+	};
+	status.append(pmaCloseButton(hide));
+	status.onmouseenter = () => clearTimeout(pmaNoteTimer);
+	status.onmouseleave = () => status.firstChild && start();
+	start();
+}
+
+// Adminer's own messages would stay at the top of the page
+const pmaAjaxStatus = ajaxStatus;
+ajaxStatus = function (html) {
+	const status = pmaAjaxStatus(html);
+	clearTimeout(stickyTimeout);
+	clearTimeout(pmaNoteTimer);
+	html && pmaNoteHide(status);
+	return status;
+};
 
 /** Open a cell for editing and remember its state */
 function pmaEdit(td, target) {
@@ -86,6 +118,7 @@ async function pmaSave(td, input, toNull) {
 		const error = qs('#content .error', page);
 		if (error) { // keep only the message, not the links and the script printed with it
 			qsa('script, a, pre, .time, .hidden', error).forEach(el => el.remove());
+			qsa('br', error).forEach(el => el.replaceWith('\n'));
 		}
 		if (error || !qs('#content .message', page)) {
 			throw new Error(error ? error.textContent.trim() : 'Not saved. You may be logged out, reload the page.');
@@ -107,6 +140,10 @@ async function pmaSave(td, input, toNull) {
 		}
 	} catch (error) {
 		pmaNote(error.message, true);
+		if (!toNull) {
+			state.failed = input.value;
+			input.setAttribute('aria-invalid', 'true');
+		}
 		input.focus();
 	}
 	state.saving = false;
@@ -232,6 +269,9 @@ document.addEventListener('focusout', event => {
 	const choices = event.target.closest('.pma-choices');
 	const input = (choices ? qs('input, textarea', choices.parentNode) : event.target);
 	if (input && input.pma && input.parentNode.contains(event.relatedTarget)) { // to the buttons
+		return;
+	}
+	if (input && input.pma && input.pma.failed === input.value) { // the same error again, Enter retries
 		return;
 	}
 	if (input && input.pma && document.activeElement !== input && input.isConnected && input.closest('td').id) {
@@ -587,7 +627,7 @@ function pmaSidebar() {
 				list.remove();
 				list = null;
 				set(false);
-				ajaxStatus('Cannot load the tables.');
+				pmaNote('Cannot load the tables.', true);
 			}
 		};
 	}
@@ -1130,6 +1170,19 @@ function pmaNullBoxes() {
 document.addEventListener('DOMContentLoaded', () => {
 	pmaServersSetup();
 	pmaNullBoxes();
+	const target = qs('select[name=target]');
+	const legend = target && qs('legend', target.closest('fieldset'));
+	if (legend && /[?&]ns=/.test(location.search) && legend.firstChild.data == 'Move to another database ') {
+		legend.firstChild.data = 'Move to another schema '; // Adminer lists the schemas here
+	}
+	const database = /[?&]database=/.test(location.search) && qs('#form input[name=name], #content form input[name=name]');
+	if (database) {
+		database.placeholder = 'Database name';
+		database.setAttribute('aria-label', database.placeholder);
+	}
+	for (const note of qsa('#content > div:is(.message, .error)')) {
+		note.append(pmaCloseButton(() => note.remove()));
+	}
 	pmaDataPage();
 	pmaOtherPages();
 	const data = qs('#table');

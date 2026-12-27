@@ -45,8 +45,14 @@ h1 { padding: 12px; font-size: 22px; text-align: center; background: none; borde
 
 /* tables: a wide one scrolls under the fixed bars */
 thead { top: 66px; }
-.js #ajaxstatus.sticky { position: fixed; top: 84px; left: auto; right: 20px; z-index: 7; max-width: min(440px, calc(100vw - 40px)); overflow-wrap: anywhere; }
-.js #ajaxstatus.sticky > :is(.message, .error) { margin: 0; padding: 14px 20px; border-radius: 8px; font-size: 16px; font-weight: 600; line-height: 1.4; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
+.js #ajaxstatus.sticky { position: fixed; top: 84px; left: auto; right: 20px; z-index: 7; width: min(340px, calc(100vw - 40px)); overflow-wrap: anywhere; }
+.js #ajaxstatus.sticky > :is(.message, .error) { box-sizing: border-box; min-height: 60px; margin: 0; padding: 18px 48px 18px 20px; border-radius: 8px; font-size: 16px; font-weight: 600; line-height: 1.4; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
+#ajaxstatus > .error { white-space: pre-line; }
+#content td [aria-invalid="true"] { border-color: #c0392b; background: #fdecea; }
+.pma-close { position: absolute; top: 50%; right: 8px; width: 28px; height: 28px; margin-top: -14px; padding: 0; background: none; border: 0; border-radius: 4px; color: inherit; font: 22px/28px sans-serif; cursor: pointer; }
+.pma-close:hover { background: rgba(0, 0, 0, .1); }
+#ajaxstatus .pma-close { top: 16px; margin-top: 0; }
+#content > div:is(.message, .error):has(> .pma-close) { position: relative; padding-right: 44px; }
 .pma-choices { display: inline-flex; gap: 4px; margin-inline-start: 6px; vertical-align: middle; }
 .pma-choices button { padding: 3px 8px; background: #fff; border: 1px solid #b5bbc3; border-radius: 4px; font: inherit; font-size: 12px; cursor: pointer; }
 .pma-choices button:hover { border-color: var(--link); background: var(--lit); }
@@ -323,17 +329,6 @@ tbody tr:hover td, tbody tr:hover th { background: #eaf1f8; }
 .pma-hint { font-size: 12px; }
 .footer { border-color: #d5d9de; }
 
-@media all and (max-width: 800px) {
-	html { --side: 180px; }
-	#breadcrumb { left: var(--side) !important; padding-inline-end: 90px; }
-	.logout span { display: none; }
-	#pma-schema { display: block; }
-	#breadcrumb input[type=search] { display: none; }
-	h1 { font-size: 17px; }
-	#menu p.jsonly, #pma-schema, #tables { padding-inline-start: 12px; }
-	#pma-tabs a { padding: 9px 8px; }
-}
-
 /* ---- saved servers ---- */
 .pma-serverlist { margin: 0 8px 10px; padding-bottom: 8px; border-bottom: 1px solid #d5d9de; }
 .pma-serverlist summary { padding: 4px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
@@ -384,3 +379,47 @@ tbody tr:hover td, tbody tr:hover th { background: #eaf1f8; }
 .pma-dialog .pma-servers { width: 100%; }
 .pma-dialog > button { margin-top: 16px; }
 .pma-servers ::placeholder { color: #999; font-style: italic; }
+
+/* ---- details ---- */
+.footer { box-shadow: 0 0 0 100vmax var(--bg); clip-path: inset(0 -100vmax 0 0); } /* a wide table doesn't show next to the bar */
+#content label > input:is([type=checkbox], [type=radio]) { margin-inline-end: 5px; vertical-align: middle; }
+.pma-card > p :is(input:not([type=checkbox], [type=radio], [type=submit], [type=image]), select) { margin-inline-start: 4px; }
+.pma-card pre[contenteditable] { box-sizing: border-box; padding: 8px !important; }
+#content > p:not(.pma-query):has(> code[class*="jush-"]:first-child) { margin: 10px 0 12px; padding: 7px 10px; border: 1px solid #d5d9de; border-radius: 6px; background: #fff; overflow-wrap: anywhere; }
+#content > p > code[class*="jush-"]:first-child { background: none; }
+.layout :is(textarea, pre) { display: inline-block; margin: 0; vertical-align: top; }
+.layout :is(textarea, pre) ~ .pma-null { margin-top: 4px; vertical-align: top; }
+body:has(#pma-tabs a.active[href*="&variables="]) #content td { overflow-wrap: anywhere; }
+body:has(#pma-tabs a.active[href*="&variables="]) #content td:last-child { min-width: 300px; }
+#content form:has(#username) td { position: relative; }
+#content form:has(#username) td .info { position: absolute; top: 13px; right: 8px; margin: 0; }
+
+/* phones and narrow windows: the sidebar opens with the menu button */
+@media all and (max-width: 800px) {
+	html { --side: 0px; }
+	.js #foot { position: static; }
+	.js #foot.foot #menu { display: none; }
+	.js #foot:not(.foot) #menu { z-index: 8; width: min(300px, 85vw); box-shadow: 0 0 24px rgba(0, 0, 0, .35); }
+	.js #menuopen { display: block; position: fixed; z-index: 5; top: 3px; left: 8px; }
+	#menuopen button { width: 32px; height: 28px; margin: 0; padding: 0; background: none; border: 1px solid rgba(255, 255, 255, .45); border-radius: 4px; cursor: pointer; }
+	#menuopen button::before { content: "\2630"; color: #fff; font-size: 16px; line-height: 26px; }
+	#pma-back { left: 48px; }
+	#breadcrumb { left: 0 !important; padding-inline: 122px 90px; }
+	#breadcrumb input[type=search], .logout span { display: none; }
+	#pma-tabs a { padding: 9px 10px; }
+	#content { padding-inline: 10px; }
+	.scrollable { overflow-x: auto; }
+	.scrollable thead { position: static; }
+	#form.pma-data .pma-search > div > div { flex-wrap: wrap; }
+	.footer { position: static; }
+	.footer fieldset, .footer fieldset > div { flex-wrap: wrap; }
+	#content > p:not(#breadcrumb, .logout) :is(code, code *) { white-space: normal !important; overflow-wrap: anywhere; }
+	.pma-card > p label { white-space: nowrap; }
+	#content > table, #content > div:not(.scrollable) > table { display: block; overflow-x: auto; }
+	.pma-card { width: auto; min-width: 0; overflow-x: auto; }
+	.layout td { white-space: normal; }
+	.layout, .layout tbody { display: block; }
+	.layout tr { display: grid; grid-template-columns: 1fr auto; }
+	.layout td:last-child { grid-column: 1 / -1; }
+	.layout td :is(input, select, textarea, pre) { max-width: 100%; }
+}
