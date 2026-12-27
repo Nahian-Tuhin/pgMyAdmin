@@ -1,195 +1,110 @@
 # pgMyAdmin
 
-A phpMyAdmin-like web interface for **PostgreSQL**.
+A phpMyAdmin-like web interface for **PostgreSQL**, built on [Adminer](https://www.adminer.org/).
 
-If you moved from MySQL to PostgreSQL and miss phpMyAdmin, this is for you: the same tabs, the table list in the sidebar, double-click editing, quick export and import. It is built on [Adminer](https://www.adminer.org/), so there is nothing to compile and no database of its own to set up. Copy the folder, start PHP, log in.
+![Editing a cell: the stock changes from 0 to 35 and is saved without reloading the page](docs/edit.gif)
 
-> pgMyAdmin is meant for your own computer, or for a server you reach through an SSH tunnel. **Do not put it on a public address.** See [Security](#security).
+| Browse | Tables |
+|---|---|
+| ![A table with search, sort and row actions](docs/browse.jpg) | ![The list of tables with an action menu for each one](docs/tables.jpg) |
+| **Search** | **Sort** |
+| ![Searching for CO in all columns, with the matches highlighted](docs/search.jpg) | ![Products sorted by price, the highest first](docs/sort.jpg) |
 
 ## Features
 
-**Browse and edit data**
-- Double-click a cell to edit it. Enter saves, Esc cancels, the page does not reload.
-- Edit, Copy and Delete buttons on every row, and the same actions for all ticked rows
-- Search ("contains" ignores letter case), sort, choose columns, set the number of rows
-
-**Tables and databases**
-- Sidebar with all databases. The arrows show or hide their tables without leaving the page.
-- Filter tables by name in the sidebar and in the table list
-- Browse, Structure, Search, Insert, Empty and Drop next to every table
-- Select all, then Empty or Drop. You see the names of the tables before you confirm.
-- Create databases, tables, views, indexes, foreign keys, triggers, functions and types
-- SQL editor with history, and a diagram of the tables
-
-**Export**
-- **Quick:** the whole table, schema or server in one file
-- **Custom:** choose the tables, structure or data, and DROP + CREATE
-- SQL, CSV and TSV, optionally compressed with gzip
-- Extensions such as PostGIS are exported as `CREATE EXTENSION`
-
-**Import**
-- Drop a file on the page: `.sql`, `.csv` or `.tsv`, also as `.gz`
-- Plain SQL files made by `pg_dump` work too. The custom format (`pg_dump -Fc`) does not, use `pg_restore` for it.
-- A CSV file is added to a table, or creates a new one with detected column types
-- Wrong or too big files are reported before the upload
-
-**Several servers**
-- Save local and remote servers and switch between them in the sidebar
-- Require SSL for a server
-- The list is kept only in your browser, and passwords are not saved in it
+- **Edit in place:** double-click a cell, press Enter to save. Also works in the results of a simple `SELECT`.
+- **Browse:** search, sort, choose columns, and edit, copy or delete one or many rows
+- **Tables:** filter by name, and empty or drop many at once
+- **Structure:** create databases, tables, views, indexes, foreign keys, triggers, functions and types
+- **SQL editor** with history, and a diagram of the tables
+- **Export** a table, a schema, a database or the whole server to SQL, CSV or TSV, with optional gzip
+- **Import** SQL (including plain `pg_dump` files), CSV and TSV by drag and drop. If an SQL import fails, everything is undone.
+- **Saved servers:** switch between local and remote servers. Passwords are not saved in the list.
 
 ## Requirements
 
-| | |
-|---|---|
-| PHP | 8.0 or newer, tested with 8.4 |
-| PHP extension | `pgsql` or `pdo_pgsql` |
-| Optional PHP extension | `zlib`, for `.gz` files |
-| PostgreSQL | 10 or newer recommended, tested with 18 |
-| Browser | A current Chrome, Edge, Firefox or Safari |
+- PHP 8.0 or newer with the `pgsql` or `pdo_pgsql` extension (`zlib` for `.gz` files)
+- A PostgreSQL server, local or remote, version 10 or newer
+- A current version of Chrome, Edge, Firefox or Safari
 
-Composer, Node.js and a build step are not needed.
+Tested with PHP 8.2 and 8.4, and PostgreSQL 18. pgAdmin, Composer and Node.js are not needed.
 
-## Setup on your computer
+## Setup
 
-### 1. Install PHP
+**1. Install PHP**
 
-**macOS** with [Homebrew](https://brew.sh/):
+macOS, with [Homebrew](https://brew.sh/):
 
 ```bash
 brew install php
 ```
 
-**Ubuntu or Debian:**
+Ubuntu or Debian:
 
 ```bash
 sudo apt install php-cli php-pgsql
 ```
 
-**Windows:** download PHP from [windows.php.net](https://windows.php.net/download/), copy `php.ini-development` to `php.ini`, and remove the `;` before `extension_dir = "ext"` and `extension=pgsql`.
+Windows: download PHP from [windows.php.net](https://windows.php.net/download/), copy `php.ini-development` to `php.ini`, and remove the `;` before `extension_dir = "ext"` and `extension=pgsql`.
 
-### 2. Check the PostgreSQL extension
-
-```bash
-php -m
-```
-
-The list must contain `pgsql` or `pdo_pgsql`.
-
-### 3. Download pgMyAdmin
+**2. Download pgMyAdmin**
 
 ```bash
-git clone https://github.com/YOUR-USERNAME/pgmyadmin.git
-cd pgmyadmin
+git clone https://github.com/Nahian-Tuhin/pgMyAdmin.git
+cd pgMyAdmin
 ```
 
-### 4. Start it
+**3. Start it**
 
 ```bash
 php -d upload_max_filesize=200M -d post_max_size=200M -S 127.0.0.1:8090
 ```
 
-The two `-d` options allow importing files up to 200 MB. Keep the terminal open, and press Ctrl+C to stop.
+**4. Log in**
 
-### 5. Log in
+Open <http://localhost:8090> and enter your PostgreSQL server (for example `localhost` or `localhost:5433`), username and password.
 
-Open <http://localhost:8090> and fill in:
+With Laravel Herd or Valet, you can run `herd link pgmyadmin` or `valet link pgmyadmin` in the folder instead of step 3, and open <http://pgmyadmin.test>.
 
-| Field | Example |
-|---|---|
-| Server | `localhost`, or `localhost:5433` for another port |
-| Username | `postgres` |
-| Password | The password of the PostgreSQL user |
-| Database | Optional |
+## Remote servers
 
-To keep the server for next time, click **Add server** on the same page.
-
-### Laravel Herd or Valet
-
-You can use a `.test` address instead of steps 4 and 5. Run this in the folder:
-
-```bash
-herd link pgmyadmin
-```
-
-With Valet, use `valet link pgmyadmin`. Then open <http://pgmyadmin.test>.
-
-## Remote databases
-
-### Database on a remote server
-
-You do not need to install pgMyAdmin on the server. Open an SSH tunnel from your computer and keep it running:
+To manage a database on a remote server, open an SSH tunnel and log in to the server `127.0.0.1:5433`:
 
 ```bash
 ssh -N -L 5433:127.0.0.1:5432 user@your-server
 ```
 
-Then log in to the server `127.0.0.1:5433`. PostgreSQL stays closed to the internet, and SSH encrypts the connection.
+To run pgMyAdmin on the server itself, start it there as in step 3, open this tunnel, and visit <http://localhost:8090>:
 
-If you connect directly instead, tick **Require SSL** when you add the server. This encrypts the connection but does not verify the server's certificate.
+```bash
+ssh -N -L 8090:127.0.0.1:8090 user@your-server
+```
 
-### pgMyAdmin on the server
-
-1. Do steps 1 to 4 on the server. Keep the address `127.0.0.1`, not `0.0.0.0`.
-2. Open a tunnel from your computer:
-
-   ```bash
-   ssh -N -L 8090:127.0.0.1:8090 user@your-server
-   ```
-
-3. Open <http://localhost:8090> on your computer.
+If you connect without a tunnel, tick **Require SSL** when you save the server. It encrypts the connection but does not verify the server's certificate.
 
 ## Security
 
-This tool can read, change and delete everything its PostgreSQL user can.
+- **Do not put pgMyAdmin on a public address or behind a reverse proxy.** Use an SSH tunnel.
+- Login works only from the same computer, and only through `localhost`, `*.localhost`, `*.test`, `127.x.x.x` or `[::1]`. The list is `HOSTS` in `adminer-plugins/pma.php`.
+- PostgreSQL users without a password can log in too, so set a password on servers.
 
-- **Login works only from the same computer.** The `login-ip` plugin refuses other IP addresses. It also accepts empty passwords, for local databases that do not use one.
-- **Only local names are accepted:** `localhost`, `*.localhost`, `*.test`, `127.x.x.x` and `[::1]`. This stops websites from reaching the tool through your browser (DNS rebinding). The list is `HOSTS` in `adminer-plugins/pma.php`.
-- **Do not put it behind a reverse proxy.** Visitors could look like local users.
-- **Use a strong password** and a normal PostgreSQL user on servers, not the `postgres` superuser.
-
-Found a security problem? Please report it privately to the repository owner, not in a public issue.
-
-## Known limits
-
-- If an SQL import stops on an error, the statements before it stay applied.
-- Export recreates a unique constraint as a unique index. It enforces the same rule, but for exact backups use `pg_dump`.
-- Export of a database includes only the open schema. For all schemas, click the database name in the top bar first, then Export.
-- An auto-increment table whose name contains both `'` and `"` cannot be imported from an SQL export.
-- Results in the SQL tab cannot be edited by double-click.
+Please [report security problems privately](https://github.com/Nahian-Tuhin/pgMyAdmin/security/advisories/new).
 
 ## Troubleshooting
 
 | Problem | Solution |
 |---|---|
-| "Open pgMyAdmin as localhost…" | Use `localhost` or `127.0.0.1` in the address, or read [Security](#security). |
-| Message about missing PHP extensions | Install or enable `pgsql`, then restart PHP. |
-| "password authentication failed" | Check the username and password with `psql -h localhost -U postgres`. |
-| "Connection refused" | PostgreSQL is not running, or uses another port. Add the port, e.g. `localhost:5433`. |
-| "server does not support SSL, but SSL was required" | Untick **Require SSL** for a local server, or turn SSL on in PostgreSQL. |
+| Missing PHP extensions | Check that `php -m` lists `pgsql` or `pdo_pgsql`, then restart PHP. |
 | The file is too big to import | Raise `upload_max_filesize` and `post_max_size`, or compress the file to `.gz`. |
-
-## Project files
-
-| Path | What it is |
-|---|---|
-| `index.php` | Adminer 6.3.4, unmodified |
-| `adminer.css` | The theme |
-| `adminer-plugins/pma.php`, `pma.js` | The code of this project |
-| `adminer-plugins/login-ip.php`, `tables-filter.php`, `import-csv.php` | Official Adminer plugins, unmodified |
-| `pma-img/` | Icons from phpMyAdmin |
-
-**To update Adminer:** replace `index.php` with a newer version from [adminer.org](https://www.adminer.org/), and update the three official plugins too. The theme and `pma.js` depend on Adminer's HTML, so check the main pages afterwards.
+| "This file switches databases" | Import it from the server page, without an open database. |
+| A restored view cannot find a table in another schema | Back up databases whose schemas depend on each other with `pg_dump`. |
 
 ## Contributing
 
-Issues and pull requests are welcome. Please keep `index.php` and the official plugins unmodified, and put changes into `pma.php`, `pma.js` or `adminer.css`. For a bug, include your PHP and PostgreSQL versions and the steps to repeat it.
+Issues and pull requests are welcome. `index.php` (Adminer 6.3.4) and the plugins `login-ip.php`, `tables-filter.php` and `import-csv.php` are unmodified originals. Please make changes in `pma.php`, `pma.js` or `adminer.css`.
 
-## License and credits
+## License
 
-Licensed under the [GNU General Public License, version 2](LICENSE).
+[GPL-2.0](LICENSE). Includes [Adminer](https://www.adminer.org/) and its plugins by Jakub Vrána (Apache-2.0 or GPL-2.0) and icons from [phpMyAdmin](https://www.phpmyadmin.net/) (GPL-2.0).
 
-- [Adminer](https://www.adminer.org/) and its plugins by Jakub Vrána, Apache License 2.0 or GPL 2
-- Icons from [phpMyAdmin](https://www.phpmyadmin.net/), GPL 2
-
-This is an independent project. It is not affiliated with or endorsed by phpMyAdmin, Adminer or PostgreSQL.
+Not affiliated with phpMyAdmin, Adminer or PostgreSQL.

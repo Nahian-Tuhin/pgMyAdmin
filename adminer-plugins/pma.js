@@ -41,7 +41,7 @@ async function pmaSave(td, input) {
 	state.saving = true;
 	input.readOnly = true;
 	try {
-		const url = location.href.replace(/#.*/, '');
+		const url = td.pmaUrl || location.href.replace(/#.*/, '');
 		const response = await fetch(url, {
 			method: 'POST',
 			body: new URLSearchParams([['token', td.closest('form')['token'].value], [td.id, input.value]]),
@@ -58,8 +58,13 @@ async function pmaSave(td, input) {
 		const saved = page.getElementById(td.id);
 		const same = [...td.closest('table').querySelectorAll('td')].filter(cell => cell.id == td.id).length > 1; // identical rows without a primary key, only one was changed
 		if (saved && !same) {
+			saved.pmaUrl = td.pmaUrl;
 			td.replaceWith(document.adoptNode(saved));
 			pmaNote('Saved.');
+		} else if (td.pmaUrl) { // the result of an SQL command can't be reloaded without running it again
+			td.textContent = input.value;
+			td.removeAttribute('id');
+			pmaNote('Saved. Run the query again to see the current rows.');
 		} else { // the primary key was changed, the row doesn't match the filter any more, it has a duplicate or it was added by Load more data
 			location.reload();
 		}
@@ -69,6 +74,71 @@ async function pmaSave(td, input) {
 	}
 	state.saving = false;
 	input.readOnly = false;
+}
+
+/** Table read by a simple query, null if a column of the result could have another name than in the table */
+function pmaSqlTable(form) {
+	const name = '(?:"(?:[^"]|"")+"|[a-z_\\u0080-\\uffff][\\w$\\u0080-\\uffff]*)';
+	const query = qs('input[name=query]', form).value.replace(/^(\s*--[^\n]*\n)+/, '');
+	const match = new RegExp('^\\s*SELECT\\s+(?:\\*|' + name + '(?:\\s*,\\s*' + name + ')*)\\s+FROM\\s+(' + name + ')\\s*(?:;?\\s*$|(?:WHERE|ORDER|LIMIT|OFFSET)\\b)', 'i').exec(query);
+	const all = qs('textarea[name=query]');
+	if (!match || (all && /search_path/i.test(all.value))) {
+		return null;
+	}
+	return (match[1][0] == '"' ? match[1].slice(1, -1).replace(/""/g, '"') : match[1].toLowerCase());
+}
+
+/** URL of the data page with the only row, null if the row can't be identified */
+function pmaSqlRow(tr, table) {
+	for (const link of qsa('a[href*="edit="]', tr)) {
+		const from = new URL(link.href).searchParams;
+		if (from.get('edit') === table) {
+			const to = new URLSearchParams();
+			let i = 0;
+			for (const [key, value] of from) {
+				const match = /^where\[(.*)\]$/.exec(key);
+				if (match) {
+					const col = match[1].replace(/:([1-5])/g, (_, n) => ':][\"='[n - 1]);
+					to.append('where[' + i + '][col]', col);
+					to.append('where[' + i + '][op]', '=');
+					to.append('where[' + i++ + '][val]', value);
+				} else if (key != 'edit') {
+					to.append(key, value);
+				}
+			}
+			to.append('select', table);
+			to.append('text_length', ''); // whole texts
+			return (i ? location.pathname + '?' + to : null);
+		}
+	}
+	return null;
+}
+
+/** Edit a cell in the result of an SQL command, it is loaded from the data page and saved there */
+async function pmaSqlEdit(td) {
+	const form = td.closest('form');
+	const table = pmaSqlTable(form);
+	const url = table !== null && pmaSqlRow(td.parentNode, table);
+	if (!url) {
+		pmaNote('Only the result of a simple SELECT from one table with its primary key can be edited.', true);
+		return;
+	}
+	const column = qsa('thead th', td.closest('table'))[td.cellIndex].textContent;
+	const id = '][' + column.replace(/[:\]\["=]/g, char => ':' + (':][\"='.indexOf(char) + 1)) + ']';
+	try {
+		const page = new DOMParser().parseFromString(await (await fetch(url)).text(), 'text/html');
+		const cells = [...qsa('#table td[data-text]', page)].filter(cell => cell.id.endsWith(id));
+		if (cells.length != 1) {
+			throw new Error('This cell cannot be edited. The row may have changed, run the query again.');
+		}
+		const cell = document.adoptNode(cells[0]);
+		cell.pmaUrl = url;
+		td.replaceWith(cell);
+		pmaEdit(cell, cell);
+		form['save'] && (form['save'].disabled = true); // the cell is saved by Enter
+	} catch (error) {
+		pmaNote(error.message, true);
+	}
 }
 
 let pmaRow; // checkbox of the row and its state before the double click
@@ -83,6 +153,10 @@ document.addEventListener('mousedown', event => {
 
 document.addEventListener('dblclick', event => {
 	const td = event.target.closest('td[data-text]');
+	const result = !td && event.target.closest('#content form .scrollable td');
+	if (result && !event.target.closest('input, textarea, a') && qs('input[name=query]', result.closest('form'))) {
+		pmaSqlEdit(result);
+	}
 	if (!td || event.target.closest('input, textarea, a')) {
 		return;
 	}
@@ -528,6 +602,14 @@ function pmaExport() {
 	};
 	radio('quick', 'Quick: ' + (single ? 'the whole table' : (params.get('ns') ? 'everything in the schema ' + params.get('ns') : (params.get('db') ? 'the whole database' : 'all databases except postgres and template1'))) + ' in one file');
 	radio('custom', 'Custom: choose the tables and all the options');
+	const schemas = params.get('ns') && !single ? [...qsa('#pma-schema select[name=ns] > option')].filter(option => option.value != '') : [];
+	if (schemas.length > 1) {
+		const all = new URLSearchParams(params);
+		all.set('ns', '');
+		const note = ce('p', {className: 'pma-hint', textContent: 'This database has ' + schemas.length + ' schemas. '});
+		note.append(ce('a', {href: location.pathname + '?' + all, textContent: 'Export all of them'}));
+		method.append(note);
+	}
 	form.prepend(method);
 	form.classList.add('pma-quick', 'pma-export-form');
 	form.addEventListener('submit', () => {
@@ -598,6 +680,7 @@ function pmaImport() {
 		const files = [...file.files];
 		const format = form.pma_format.value;
 		alterClass(form, 'pma-is-csv', format == 'csv');
+		form.error_stops.closest('label').hidden = !!(form.pma_atomic && form.pma_atomic.checked && format == 'sql'); // it always stops
 		list.replaceChildren(...files.map((item, i) => {
 			const li = ce('li');
 			const remove = ce('button', {type: 'button', className: 'pma-remove', textContent: '×', title: 'Remove ' + item.name});
@@ -629,6 +712,7 @@ function pmaImport() {
 		show();
 	};
 	form.pma_format.forEach(input => input.onchange = show);
+	form.pma_atomic && (form.pma_atomic.onchange = show);
 	file.addEventListener('change', event => {
 		event.stopImmediatePropagation(); // our message replaces the alert of Adminer
 		detect();
@@ -667,6 +751,17 @@ function pmaImport() {
 		alterClass(option, 'pma-only-sql', name == 'only_errors');
 	}
 	box.after(options);
+	const atomic = form.pma_atomic;
+	if (atomic) {
+		optionsBox.prepend(atomic.closest('label'));
+	}
+	const undone = [...qsa('#content > pre')].find(pre => pre.textContent.startsWith('ROLLBACK -- Adminer'));
+	const error = qs('#content > .error');
+	if (undone && error) {
+		const done = undone.nextElementSibling;
+		done && done.matches('.message') && done.remove(); // the number of the queries which were undone
+		undone.replaceWith(ce('p', {className: 'error', textContent: 'Nothing was imported, the changes made before the error were undone.'}));
+	}
 
 	form.append(ce('p', {className: 'pma-submit'}));
 	form.lastChild.append(button, ...(progress ? [progress] : []));
@@ -940,6 +1035,13 @@ document.addEventListener('DOMContentLoaded', () => {
 	const go = qs('#fieldset-search') && [...qsa('input[type=submit]', qs('#fieldset-search').closest('form'))].find(button => !button.name);
 	if (go) {
 		go.value = 'Go'; // runs the search, sort and limit
+	}
+	for (const form of qsa('#content > form')) {
+		const scroll = qs('input[name=query]', form) && qs('.scrollable', form);
+		const table = scroll && pmaSqlTable(form);
+		if (scroll && table !== null && qs('tbody tr', scroll) && pmaSqlRow(qs('tbody tr', scroll), table)) {
+			scroll.before(ce('p', {className: 'pma-hint', textContent: 'Double-click a cell to edit it. Enter or clicking elsewhere saves, Esc cancels.'}));
+		}
 	}
 	const back = qs('#pma-back');
 	if (back && history.length > 1 && document.referrer.startsWith(location.origin)) {

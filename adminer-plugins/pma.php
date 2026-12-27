@@ -197,32 +197,109 @@ WHERE c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_sch
 		return $return[$key];
 	}
 
+	/** Extensions must exist before everything else, but after the schemas are dropped */
 	private function dumpExtensions() {
-		if ($_POST["format"] == "sql") {
-			foreach (Adminer\get_vals("SELECT extname FROM pg_extension WHERE extname != 'plpgsql' ORDER BY oid") as $name) {
-				echo "CREATE EXTENSION IF NOT EXISTS " . Adminer\idf_escape($name) . ";\n\n";
+		if ($_POST["format"] != "sql") {
+			return;
+		}
+		echo "SET check_function_bodies = false;\n\n"; // the functions are created before the tables they use
+		$ns = (Adminer\DB != "" ? $_GET["ns"] : "");
+		if ($_POST["schema_style"] == "DROP+CREATE") {
+			$schemas = ($ns != "" ? array($ns) : (Adminer\DB != "" ? (array) $_POST["schemas"] : Adminer\adminer()->schemas()));
+			foreach ($schemas as $schema) {
+				if (!Adminer\information_schema(Adminer\DB, $schema)) {
+					$name = Adminer\idf_escape($schema);
+					echo "DROP SCHEMA IF EXISTS $name CASCADE;\nCREATE SCHEMA $name;\n"
+						. (Adminer\get_val("SELECT 1 FROM pg_namespace, aclexplode(nspacl) WHERE nspname = " . Adminer\q($schema) . " AND grantee = 0 AND privilege_type = 'USAGE'") ? "GRANT USAGE ON SCHEMA $name TO PUBLIC;\n" : "") . "\n"; // a new schema is closed to other users
+				}
 			}
+			$_POST["schema_style"] = "CREATE"; // Adminer would drop them again with the extensions
+		}
+		foreach (Adminer\get_rows("SELECT extname, nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = extnamespace WHERE extname != 'plpgsql' ORDER BY e.oid") as $row) {
+			$schema = Adminer\idf_escape($row["nspname"]);
+			$other = ($row["nspname"] != $ns && !preg_match('~^pg_~', $row["nspname"]));
+			echo ($other ? "CREATE SCHEMA IF NOT EXISTS $schema;\n" : "")
+				. "CREATE EXTENSION IF NOT EXISTS " . Adminer\idf_escape($row["extname"]) . ($other ? " SCHEMA $schema" : "") . ";\n\n";
 		}
 	}
 
+	private $schemaStyle, $connecting = false;
+
 	function dumpDatabase($db) {
-		if (Adminer\DB != "" && $_GET["dump"] == "") { // not in the export of a single table
+		if (Adminer\DB == "") {
+			$this->schemaStyle = $this->schemaStyle ?? $_POST["schema_style"];
+			$_POST["schema_style"] = $this->schemaStyle; // changed by the previous database
+			$this->connecting = true;
+		} elseif ($_GET["dump"] == "") { // not in the export of a single table
+			$_POST["schemas"] = $this->publicFirst((array) ($_POST["schemas"] ?? array()));
 			$this->dumpExtensions();
 		}
 		return null;
 	}
 
+	/** Called by the export of several databases right after connecting to each of them */
+	function schemas() {
+		if ($this->connecting) {
+			$this->connecting = false;
+			$this->dumpExtensions();
+			return $this->publicFirst(Adminer\adminer()->schemas());
+		}
+		return null;
+	}
+
+	/** shortcut: other schemas usually use the tables of public, sort by pg_depend if they need each other */
+	private function publicFirst($schemas) {
+		return array_merge(array_intersect($schemas, array("public")), array_diff($schemas, array("public")));
+	}
+
 	function dumpTable($table, $style, $is_view = 0) {
-		static $db = Adminer\DB;
 		if ($table == "") { // result of a query
 			return null;
 		}
-		$current = Adminer\get_val("SELECT current_database()");
-		if ($db !== $current) { // several databases, each one is connected after dumpDatabase()
-			$db = $current;
-			$this->dumpExtensions();
+		if (in_array($table, $this->extensionTables())) {
+			return true;
 		}
-		return (in_array($table, $this->extensionTables()) ? true : null);
+		if ($_POST["format"] != "sql" || !$style || $is_view) {
+			return null;
+		}
+		$create = Adminer\create_sql($table, $_POST["auto_increment"] ?? null, $style);
+		if ($create != "") {
+			echo $this->fixSequence($table, $this->fixConstraints($table, $create)) . ";\n\n";
+		}
+		return true;
+	}
+
+	/** Adminer exports UNIQUE and EXCLUDE constraints as plain indexes */
+	private function fixConstraints($table, $create) {
+		$rows = Adminer\get_rows("SELECT conname, quote_ident(conname) AS quoted, pg_get_constraintdef(oid) AS definition
+FROM pg_constraint
+WHERE contype IN ('u', 'x') AND conrelid = " . Adminer\q(Adminer\table($table)) . "::regclass");
+		foreach ($rows as $row) {
+			$create = preg_replace_callback(
+				'~^CREATE (UNIQUE )?INDEX (' . preg_quote($row["quoted"], '~') . '|' . preg_quote(Adminer\idf_escape($row["conname"]), '~') . ') ON [^\n]*?(;?)$~m',
+				function ($match) use ($table, $row) {
+					return "ALTER TABLE " . Adminer\table($table) . " ADD CONSTRAINT " . Adminer\idf_escape($row["conname"]) . " $row[definition]$match[3]";
+				},
+				$create
+			);
+		}
+		return $create;
+	}
+
+	/** Adminer breaks the name of a sequence with an apostrophe, serial creates the same sequence */
+	private function fixSequence($table, $create) {
+		foreach (Adminer\fields($table) as $name => $field) {
+			if (strpos($table . $name, "'") !== false && preg_match('~^nextval\(~i', (string) $field["default"])) {
+				$create = preg_replace_callback(
+					'~^    ' . preg_quote(Adminer\idf_escape($name), '~') . ' (small|big)?int(?:eger)? DEFAULT nextval\(.*?(,?)$~m',
+					function ($match) use ($name) {
+						return "    " . Adminer\idf_escape($name) . " $match[1]serial NOT NULL$match[2]";
+					},
+					$create
+				);
+			}
+		}
+		return $create;
 	}
 
 	function dumpData($table, $style, $query) {
@@ -244,8 +321,16 @@ WHERE c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_sch
 		}
 		echo "</span>";
 		echo "<label class='pma-csv'><input type='checkbox' name='pma_header' value='1'" . (!$_POST || isset($_POST["pma_header"]) ? " checked" : "") . "> The first line has the column names</label>";
+		if (Adminer\DB != "") { // a file imported to the server switches databases, it can't be in one transaction
+			echo "<label class='pma-only-sql'><input type='checkbox' name='pma_atomic' value='1'" . (!$_POST || isset($_POST["pma_atomic"]) ? " checked" : "") . "> All or nothing: undo the whole import if there is an error</label>";
+		}
 		echo "</div></fieldset>\n";
 		return null;
+	}
+
+	/** EXPLAIN uses another connection which would wait forever for a table locked by the import */
+	function explain($connection, $query, $orgtables) {
+		return (isset($_POST["pma_atomic"]) ? "" : null);
 	}
 
 	/** Called before the import: pass a CSV file to the import-csv plugin, it imports to the table named as the file */
@@ -271,23 +356,59 @@ WHERE c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_sch
 			$_POST["csv"] = 1;
 			$_POST["csv_exists"] = "insert";
 		} elseif (isset($_GET["import"]) && isset($_FILES["sql_file"])) {
+			$last = count($_FILES["sql_file"]["tmp_name"]) - 1;
+			$atomic = Adminer\DB != "" && isset($_POST["pma_atomic"]);
+			if ($atomic) {
+				$_POST["error_stops"] = 1; // nothing can run after an error in a transaction
+			}
 			foreach ($_FILES["sql_file"]["tmp_name"] as $key => $filename) {
 				if (!$_FILES["sql_file"]["error"][$key]) {
-					$this->removeRestrict($filename, $_FILES["sql_file"]["name"][$key]);
+					$this->prepareSql($filename, $_FILES["sql_file"]["name"][$key], $atomic && $key == 0, $atomic && $key == $last);
 				}
 			}
 		}
 		return null;
 	}
 
-	/** Files created by pg_dump start with a psql command \restrict which the server doesn't know */
-	private function removeRestrict($filename, &$name) {
-		$path = (extension_loaded("zlib") ? "compress.zlib://" : "") . $filename;
-		$start = file_get_contents($path, false, null, 0, 1000);
-		if (preg_match('~^\\\\restrict (\w+)\r?$~m', $start, $match)) {
-			file_put_contents($filename, preg_replace('~^\\\\(un)?restrict ' . $match[1] . '\r?$~m', '', file_get_contents($path)));
-			$name = preg_replace('~\.gz$~i', '', $name);
+	/** Remove the psql command \restrict which the server doesn't know, files created by pg_dump start with it, and wrap the files in a transaction */
+	private function prepareSql($filename, &$name, $begin, $commit) {
+		$sql = file_get_contents((extension_loaded("zlib") ? "compress.zlib://" : "") . $filename);
+		if (preg_match('~^(\xFE\xFF|\xFF\xFE)~', $sql) && function_exists('iconv')) {
+			$sql = iconv("utf-16", "utf-8", $sql);
 		}
+		$sql = preg_replace('~^\xEF\xBB\xBF~', '', $sql);
+		if (preg_match('~^\\\\restrict (\w+)\r?$~m', substr($sql, 0, 1000), $match)) {
+			$sql = preg_replace('~^\\\\(un)?restrict ' . $match[1] . '\r?$~m', '', $sql);
+		}
+		$sql = $this->escapeCopy($sql);
+		if ($begin || $commit) {
+			if (preg_match('~^\\\\connect\s~m', $sql)) {
+				$sql = "DO \$\$ BEGIN RAISE EXCEPTION 'This file switches databases. Import it on the server page, or turn off All or nothing.'; END \$\$;";
+			}
+			$sql = ($begin ? "BEGIN;\n" : "") . $sql . ($commit ? "\n;\nCOMMIT;\n" : "");
+		}
+		file_put_contents($filename, $sql);
+		$name = preg_replace('~\.gz$~i', '', $name);
+	}
+
+	/** Adminer takes quotes and comments in the data of COPY for SQL, write them as octal codes which PostgreSQL decodes */
+	private function escapeCopy($sql) {
+		$codes = array('\\\\' => '\\\\', "\\'" => '\047', "'" => '\047', '"' => '\042', '$' => '\044', '--' => '\055\055', '/*' => '\057*');
+		$return = "";
+		$offset = 0;
+		while (preg_match('~^COPY\s([^;]+)\sFROM\s+stdin;\r?\n~mi', $sql, $match, PREG_OFFSET_CAPTURE, $offset)) {
+			$start = $match[0][1] + strlen($match[0][0]);
+			$end = strpos($sql, "\n\\.", $start - 1); // - 1 - there can be no rows
+			if ($end === false) {
+				break;
+			}
+			$data = ($end < $start ? "" : substr($sql, $start, $end - $start) . "\n");
+			$data = preg_replace('~^\r?\n~m', '', $data, -1, $empty);
+			$return .= substr($sql, $offset, $start - $offset) . strtr($data, $codes) . "\\."
+				. ($empty ? "\nINSERT INTO {$match[1][0]} SELECT '' FROM generate_series(1, $empty);" : ""); // PHP skips the empty lines, they are empty strings in a table with one column
+			$offset = $end + 3;
+		}
+		return $return . substr($sql, $offset);
 	}
 
 	/** Write column names to the first line of an uploaded CSV file */
