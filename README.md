@@ -47,24 +47,46 @@ sudo apt install php-cli php-pgsql
 
 Windows: download PHP from [windows.php.net](https://windows.php.net/download/), copy `php.ini-development` to `php.ini`, and remove the `;` before `extension_dir = "ext"` and `extension=pgsql`.
 
-**2. Download pgMyAdmin**
+**2. Install PostgreSQL**
+
+Skip this step if you already have a PostgreSQL server, on this computer or a remote one.
+
+macOS:
+
+```bash
+brew install postgresql@18
+brew services start postgresql@18
+```
+
+Your username is your macOS username, with an empty password.
+
+Ubuntu or Debian (the second command sets the password of the user `postgres`):
+
+```bash
+sudo apt install postgresql
+sudo -u postgres psql -c '\password postgres'
+```
+
+Windows: use the [installer](https://www.postgresql.org/download/windows/). It asks you to choose the password of the user `postgres`.
+
+**3. Download pgMyAdmin**
 
 ```bash
 git clone https://github.com/Nahian-Tuhin/pgMyAdmin.git
 cd pgMyAdmin
 ```
 
-**3. Start it**
+**4. Start it**
 
 ```bash
 php -d upload_max_filesize=200M -d post_max_size=200M -S 127.0.0.1:8090
 ```
 
-**4. Log in**
+**5. Log in**
 
-Open <http://localhost:8090> and enter your PostgreSQL server (for example `localhost` or `localhost:5433`), username and password.
+Open <http://localhost:8090> and enter `localhost` as the server (or `localhost:5433` for another port), and your PostgreSQL username and password. For a database on another computer, see [Remote servers](#remote-servers).
 
-With Laravel Herd or Valet, you can run `herd link pgmyadmin` or `valet link pgmyadmin` in the folder instead of step 3, and open <http://pgmyadmin.test>.
+With Laravel Herd or Valet, you can run `herd link pgmyadmin` or `valet link pgmyadmin` in the folder instead of step 4, and open <http://pgmyadmin.test>.
 
 ## Remote servers
 
@@ -74,7 +96,7 @@ To manage a database on a remote server, open an SSH tunnel and log in to the se
 ssh -N -L 5433:127.0.0.1:5432 user@your-server
 ```
 
-To run pgMyAdmin on the server itself, start it there as in step 3, open this tunnel, and visit <http://localhost:8090>:
+To run pgMyAdmin on the server itself, start it there as in step 4, open this tunnel, and visit <http://localhost:8090>:
 
 ```bash
 ssh -N -L 8090:127.0.0.1:8090 user@your-server
