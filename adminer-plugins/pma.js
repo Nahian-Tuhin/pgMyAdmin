@@ -838,6 +838,27 @@ function pmaServerUrl(server) {
 	return location.pathname + '?' + params;
 }
 
+const pmaColors = ['red', 'orange', 'green', 'blue', 'purple'];
+
+/** Class with the color of a saved server */
+function pmaServerColor(server) {
+	return (server && pmaColors.includes(server.color) ? 'pma-' + server.color : '');
+}
+
+/** A password must not travel over the internet unencrypted */
+function pmaServerRemote(host) {
+	return !/^\s*(localhost|127\.|\[?::1|$)/i.test(host);
+}
+
+/** Saved server which is open now */
+function pmaServerActive() {
+	const params = new URLSearchParams(location.search);
+	const host = params.get('pgsql') || 'localhost';
+	const normal = (pmaServerHost(host, '') || host).toLowerCase();
+	const current = pmaServers().map((server, i) => ({...server, i})).filter(server => server.host.toLowerCase() == normal && server.user == params.get('username'));
+	return (current.find(server => server.db == params.get('db')) || current[0] || {i: -1}).i;
+}
+
 /** Host with a port, empty if it is not valid */
 function pmaServerHost(host, port) {
 	host = host.trim();
@@ -869,6 +890,16 @@ function pmaServersPanel(change) {
 		label.append(ce('span', {textContent: text}), ce('input', {name, placeholder, autocomplete: 'off', autocapitalize: 'off', spellcheck: false, inputMode: (name == 'port' ? 'numeric' : 'text')}));
 		form.append(label);
 	}
+	const colors = ce('fieldset', {className: 'pma-colors'});
+	colors.append(ce('legend', {textContent: 'Color of the top bar'}));
+	for (const color of ['', ...pmaColors]) {
+		const label = ce('label', {title: color || 'none'});
+		const input = ce('input', {type: 'radio', name: 'color', value: color});
+		input.setAttribute('aria-label', label.title);
+		label.append(input, ce('span', {className: 'pma-dot ' + pmaServerColor({color})}));
+		colors.append(label);
+	}
+	form.append(colors);
 	const sslLabel = ce('label', {className: 'pma-server-ssl'});
 	sslLabel.append(ssl, ' Require SSL (encrypted connection)');
 	const buttons = ce('p');
@@ -892,6 +923,7 @@ function pmaServersPanel(change) {
 		field('user').value = server.user || '';
 		field('db').value = server.db || '';
 		ssl.checked = !!server.ssl;
+		form.querySelectorAll('[name=color]').forEach(input => input.checked = (input.value == (pmaServerColor(server) ? server.color : '')));
 		ssl.pmaTouched = index >= 0;
 		problem.textContent = '';
 		form.hidden = false;
@@ -901,13 +933,16 @@ function pmaServersPanel(change) {
 	const close = () => {
 		form.hidden = true;
 		add.hidden = false;
+		panel.pmaDone && panel.pmaDone();
 	};
 	const show = () => {
 		const servers = pmaServers();
+		const active = pmaServerActive();
 		list.replaceChildren(...servers.map((server, i) => {
 			const li = ce('li');
 			const link = ce('a', {href: pmaServerUrl(server)});
-			link.append(ce('img', {src: 'pma-img/s_db.png', alt: ''}), ce('b', {textContent: server.name}), ce('span', {textContent: server.user + '@' + server.host + (server.db ? ' / ' + server.db : '') + (server.ssl ? ' · SSL' : '')}));
+			i == active && link.setAttribute('aria-current', 'true');
+			link.append(ce('i', {className: 'pma-dot ' + pmaServerColor(server)}), ce('b', {textContent: server.name}), ce('span', {textContent: server.user + '@' + server.host + (server.db ? ' / ' + server.db : '') + (server.ssl ? ' · SSL' : '')}));
 			const edit = ce('button', {type: 'button', textContent: 'Edit', title: 'Edit ' + server.name});
 			edit.onclick = () => open(server, i);
 			const remove = ce('button', {type: 'button', className: 'pma-remove', textContent: '×', title: 'Remove ' + server.name + ' from this list'});
@@ -922,13 +957,14 @@ function pmaServersPanel(change) {
 			return li;
 		}));
 		servers.length || list.append(ce('li', {className: 'pma-hint', textContent: 'No saved servers yet.'}));
+		list.scrollTop = (list.children[active] || list).offsetTop - list.offsetTop;
 	};
 	add.onclick = () => open({}, -1);
 	cancel.onclick = close;
 	ssl.onchange = () => ssl.pmaTouched = true;
 	field('host').addEventListener('input', () => {
-		if (!ssl.pmaTouched) { // a password must not travel over the internet unencrypted
-			ssl.checked = !/^\s*(localhost|127\.|\[?::1|$)/i.test(field('host').value);
+		if (!ssl.pmaTouched) {
+			ssl.checked = pmaServerRemote(field('host').value);
 		}
 	});
 	form.addEventListener('submit', event => {
@@ -942,12 +978,14 @@ function pmaServersPanel(change) {
 			return;
 		}
 		const servers = pmaServers();
-		const server = {name: field('title').value.trim() || host, host, user, db: field('db').value.trim(), ssl: ssl.checked};
+		const server = {name: field('title').value.trim() || host, host, user, db: field('db').value.trim(), ssl: ssl.checked, color: field('color').value};
 		edited < 0 ? servers.push(server) : servers[edited] = server;
 		close();
 		save(servers);
 	});
 	panel.append(head, list, form);
+	panel.pmaOpen = open;
+	panel.pmaClose = close;
 	show();
 	return panel;
 }
@@ -971,35 +1009,53 @@ function pmaServersSetup() {
 	if (!databases) {
 		return;
 	}
-	const select = ce('select');
-	select.setAttribute('aria-label', 'Server');
-	const normalize = host => (pmaServerHost(host || 'localhost', '') || host).toLowerCase();
+	const host = params.get('pgsql') || 'localhost';
+	const dialog = ce('dialog', {className: 'pma-dialog'});
+	const box = ce('details', {className: 'pma-serverlist', open: localStorage.getItem('pma-servers-closed') != '1'});
+	const summary = ce('summary');
+	const list = ce('ul');
+	const badge = ce('b', {id: 'pma-badge'});
+	const bar = qs('#breadcrumb');
 	const fill = () => {
 		const servers = pmaServers();
-		const current = servers.filter(server => server.host.toLowerCase() == normalize(params.get('pgsql')) && server.user == params.get('username'));
-		const active = current.find(server => server.db == params.get('db')) || current[0];
-		select.replaceChildren(...servers.map((server, i) => new Option(server.name, i, false, server == active)));
-		active || select.prepend(new Option(params.get('username') + '@' + (params.get('pgsql') || 'localhost'), '', true, true));
-		select.append(new Option('Add or edit servers…', 'manage'));
+		const active = pmaServerActive();
+		const current = servers[active];
+		summary.replaceChildren('Server: ', ce('b', {textContent: (current ? current.name : params.get('username') + '@' + host)}));
+		list.replaceChildren(...servers.map((server, i) => {
+			const li = ce('li');
+			const link = ce('a', {href: pmaServerUrl(server), title: server.user + '@' + server.host});
+			i == active && link.setAttribute('aria-current', 'true');
+			link.append(ce('i', {className: 'pma-dot ' + pmaServerColor(server)}), server.name);
+			li.append(link);
+			return li;
+		}));
+		save.hidden = !!current;
+		badge.textContent = (current ? current.name : '');
+		bar && (bar.className = pmaServerColor(current));
 	};
-	const dialog = ce('dialog', {className: 'pma-dialog'});
-	const done = ce('button', {type: 'button', textContent: 'Close'});
-	done.onclick = () => dialog.close();
-	dialog.append(pmaServersPanel(fill), done);
+	const panel = pmaServersPanel(fill);
+	const button = (text, onclick) => ce('button', {type: 'button', textContent: text, onclick});
+	const save = button('Save this server', () => {
+		dialog.showModal();
+		panel.pmaDone = () => dialog.close();
+		panel.pmaOpen({host: pmaServerHost(host, ''), user: params.get('username'), ssl: pmaServerRemote(host)}, -1);
+	});
+	const manage = button('Add or edit', () => {
+		panel.pmaDone = null;
+		panel.pmaClose();
+		dialog.showModal();
+		const current = qs('a[aria-current]', dialog);
+		current && current.parentNode.scrollIntoView({block: 'nearest'});
+	});
+	const buttons = ce('p', {className: 'pma-serverbuttons'});
+	buttons.append(save, manage);
+	box.append(summary, list, buttons);
+	box.addEventListener('toggle', () => localStorage.setItem('pma-servers-closed', (box.open ? '' : '1')));
+	dialog.append(panel, button('Close', () => dialog.close()));
 	document.body.append(dialog);
-	select.onchange = () => {
-		if (select.value == 'manage') {
-			fill();
-			dialog.showModal();
-		} else if (select.value != '') {
-			location.href = pmaServerUrl(pmaServers()[select.value]);
-		}
-	};
-	const label = ce('label', {className: 'pma-server'});
-	label.append('Server: ', select);
-	databases.before(label);
+	databases.before(box);
+	bar && bar.prepend(badge);
 	fill();
-	addEventListener('pageshow', fill); // Back restores the changed select
 }
 
 document.addEventListener('DOMContentLoaded', () => {

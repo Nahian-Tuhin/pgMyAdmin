@@ -329,24 +329,49 @@ tbody tr:hover td, tbody tr:hover th { background: #eaf1f8; }
 }
 
 /* ---- saved servers ---- */
-.pma-server { display: flex; align-items: center; gap: 6px; margin: 0 12px 8px; }
-.pma-server select { flex: 1; min-width: 0; height: 28px; }
+.pma-serverlist { margin: 0 8px 10px; padding-bottom: 8px; border-bottom: 1px solid #d5d9de; }
+.pma-serverlist summary { padding: 4px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
+.pma-serverlist summary:hover, .pma-serverlist li a:hover { background: #e2e6eb; }
+.pma-serverlist ul { list-style: none; margin: 4px 0; padding: 0; max-height: 210px; overflow-y: auto; }
+.pma-serverlist li a { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 4px; text-decoration: none; overflow-wrap: anywhere; }
+.pma-serverlist a[aria-current] { background: #fff; font-weight: 600; box-shadow: inset 3px 0 var(--link); }
+#menu .pma-serverbuttons { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; }
+.pma-dot { flex: none; display: inline-block; box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%; background: var(--server, #fff); border: 1px solid var(--server, #8a929c); }
+.pma-red { --server: #b3261e; }
+.pma-orange { --server: #a65200; }
+.pma-green { --server: #2a7034; }
+.pma-blue { --server: #1f5f99; }
+.pma-purple { --server: #6a3d9a; }
+#breadcrumb[class^=pma-] { background: var(--server); }
+#pma-badge:not(:empty) { margin-inline-end: 10px; padding: 2px 8px; border-radius: 4px; background: rgba(255, 255, 255, .2); }
 .pma-servers { box-sizing: border-box; width: 340px; max-width: 100%; }
 #content > .pma-servers { margin-bottom: 16px; padding: 14px 16px; background: var(--soft); border: 1px solid #d5d9de; border-radius: 8px; }
 .pma-servers-head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
-.pma-servers ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.pma-servers ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 300px; overflow-y: auto; }
+.pma-servers button:not(.pma-remove), .pma-dialog > button, .pma-serverbuttons button { padding: 4px 10px; background: #fff; border: 1px solid #b5bbc3; border-radius: 4px; font: inherit; cursor: pointer; }
+.pma-servers button:not(.pma-remove):hover, .pma-dialog > button:hover, .pma-serverbuttons button:hover { border-color: var(--link); }
+.pma-servers li:not(.pma-hint):has(a[aria-current]) { border-color: var(--link); box-shadow: inset 3px 0 var(--link); }
 .pma-servers li:not(.pma-hint) { display: flex; align-items: center; gap: 4px; margin-top: 6px; background: #fff; border: 1px solid #d5d9de; border-radius: 6px; padding-inline-end: 6px; }
 .pma-servers li:not(.pma-hint):hover { border-color: var(--link); }
 .pma-servers li a { flex: 1; min-width: 0; padding: 8px 4px 8px 10px; text-decoration: none; overflow-wrap: anywhere; }
-.pma-servers li img { vertical-align: middle; margin-inline-end: 6px; }
+.pma-servers li a:focus-visible { outline-offset: -2px; }
+.pma-servers li i { vertical-align: middle; margin-inline-end: 6px; }
 .pma-servers li a span { display: block; margin-top: 2px; color: #666; font-size: 12px; }
 .pma-servers .pma-remove { margin: 0; }
 .pma-servers form:not([hidden]) { display: grid; grid-template-columns: 1fr 80px; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #d5d9de; }
 .pma-servers form > * { grid-column: 1 / -1; margin: 0; }
 .pma-servers .pma-server-host { grid-column: 1; }
 .pma-servers .pma-server-port { grid-column: 2; }
-.pma-servers form label span { display: block; margin-bottom: 3px; }
-.pma-servers form label:not(.pma-server-ssl) input { width: 100%; height: 30px; box-sizing: border-box; }
+.pma-servers form label:not(.pma-colors label) span { display: block; margin-bottom: 3px; }
+.pma-servers form label:not(.pma-server-ssl, .pma-colors label) input { width: 100%; height: 30px; box-sizing: border-box; }
+.pma-dialog:has(form:not([hidden])) :is(ul, .pma-dialog > button) { display: none; }
+.pma-servers .pma-colors { padding: 0; border: 0; background: none; }
+.pma-colors legend { margin-bottom: 4px; padding: 0; color: inherit; font-size: inherit; font-weight: normal; }
+.pma-colors label { position: relative; display: inline-block; margin-inline-end: 10px; }
+.pma-colors input { position: absolute; opacity: 0; }
+.pma-colors .pma-dot { width: 24px; height: 24px; cursor: pointer; }
+.pma-colors :checked + .pma-dot { outline: 2px solid var(--fg); outline-offset: 2px; }
+.pma-colors :focus-visible + .pma-dot { outline-color: #f58c1f; }
 .pma-servers form p:last-child { display: flex; gap: 8px; }
 .pma-dialog { width: 380px; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 18px 20px; border: 1px solid #b4bac2; border-radius: 8px; color: var(--fg); background: var(--bg); }
 .pma-dialog::backdrop { background: rgba(0, 0, 0, .35); }
