@@ -45,7 +45,14 @@ h1 { padding: 12px; font-size: 22px; text-align: center; background: none; borde
 
 /* tables: a wide one scrolls under the fixed bars */
 thead { top: 66px; }
-.js #ajaxstatus.sticky { position: fixed; top: 72px; left: calc(var(--side) + 14px); z-index: 7; }
+.js #ajaxstatus.sticky { position: fixed; top: 84px; left: auto; right: 20px; z-index: 7; max-width: min(440px, calc(100vw - 40px)); overflow-wrap: anywhere; }
+.js #ajaxstatus.sticky > :is(.message, .error) { margin: 0; padding: 14px 20px; border-radius: 8px; font-size: 16px; font-weight: 600; line-height: 1.4; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
+.pma-choices { display: inline-flex; gap: 4px; margin-inline-start: 6px; vertical-align: middle; }
+.pma-choices button { padding: 3px 8px; background: #fff; border: 1px solid #b5bbc3; border-radius: 4px; font: inherit; font-size: 12px; cursor: pointer; }
+.pma-choices button:hover { border-color: var(--link); background: var(--lit); }
+.pma-null { display: inline-flex; align-items: center; margin-inline-start: 10px; white-space: nowrap; vertical-align: middle; }
+.pma-bool-f { color: #a33a2c; }
+.pma-bool-t { color: #2a7034; }
 .footer { left: var(--side); }
 table { font-size: 13px; border-color: var(--line); }
 td, th, .column { border-color: var(--line); }
@@ -95,7 +102,6 @@ html { --accent: #f89c0e; --danger: #b3261e; --soft: #f7f8f9; }
 #pma-tabs a.active { box-shadow: inset 0 -3px var(--accent); }
 #content { padding-top: 88px; }
 thead { top: 74px; }
-.js #ajaxstatus.sticky { top: 82px; }
 #fieldset-search, #import { scroll-margin-top: 140px; }
 
 /* sidebar */

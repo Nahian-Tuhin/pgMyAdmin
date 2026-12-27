@@ -14,12 +14,48 @@ function pmaNote(text, isError) {
 function pmaEdit(td, target) {
 	const original = td.innerHTML;
 	const long = td.dataset.text == '2'; // the value is loaded by AJAX
+	qs('[class^=pma-bool]', td) && td.removeAttribute('data-value'); // edit true and false, not t and f
 	selectClick.call(td, {metaKey: true, target}, +td.dataset.text, td.dataset.warning);
 	const input = qs('input, textarea', td);
 	if (input) {
 		input.pma = {original, value: (long ? null : input.value), dirty: false};
 		input.addEventListener('input', () => input.pma.dirty = true);
+		pmaChoices(td, input);
 	}
+}
+
+/** Names of the columns on the data page and whether they accept NULL or are boolean */
+function pmaColumns(page) {
+	const list = qs('#pma-columns', page);
+	return (list ? JSON.parse(list.dataset.columns) : []);
+}
+
+/** Buttons saving true, false or NULL to the edited cell */
+function pmaChoices(td, input) {
+	const isNull = /^<i>NULL<\/i>$/.test(input.pma.original);
+	const name = (/\[([^\[\]]*)\]$/.exec(td.id) || ['', ''])[1].replace(/:([1-5])/g, (_, n) => ':][\"='[n - 1]);
+	const column = (td.pmaColumns || pmaColumns(document)).find(column => column.name === name) || {};
+	const box = ce('span', {className: 'pma-choices'});
+	box.onclick = event => event.stopPropagation(); // don't select the row
+	const choice = (text, save) => {
+		const button = ce('button', {type: 'button', textContent: text, title: 'Save ' + text});
+		button.onmousedown = event => event.preventDefault(); // leaving the field would save it
+		button.onclick = save;
+		box.append(button);
+	};
+	if (column.bool) {
+		for (const text of ['true', 'false']) {
+			choice(text, () => {
+				input.value = text;
+				input.pma.dirty = true;
+				pmaSave(td, input);
+			});
+		}
+	}
+	if (column.null && !isNull) {
+		choice('NULL', () => pmaSave(td, input, true));
+	}
+	box.firstChild && td.append(box);
 }
 
 function pmaClose(td, input) {
@@ -28,13 +64,13 @@ function pmaClose(td, input) {
 }
 
 /** Save one cell */
-async function pmaSave(td, input) {
+async function pmaSave(td, input, toNull) {
 	const state = input.pma;
 	if (state.done || state.saving) {
 		return;
 	}
 	// an untouched NULL cell must not be saved as an empty string
-	if (!state.dirty || input.value === state.value) {
+	if (!toNull && (!state.dirty || input.value === state.value)) {
 		pmaClose(td, input);
 		return;
 	}
@@ -44,7 +80,7 @@ async function pmaSave(td, input) {
 		const url = td.pmaUrl || location.href.replace(/#.*/, '');
 		const response = await fetch(url, {
 			method: 'POST',
-			body: new URLSearchParams([['token', td.closest('form')['token'].value], [td.id, input.value]]),
+			body: new URLSearchParams([['token', td.closest('form')['token'].value], [td.id, (toNull ? '' : input.value)], ...(toNull ? [['pma_null', '1']] : [])]),
 		});
 		const page = new DOMParser().parseFromString(await response.text(), 'text/html');
 		const error = qs('#content .error', page);
@@ -59,10 +95,11 @@ async function pmaSave(td, input) {
 		const same = [...td.closest('table').querySelectorAll('td')].filter(cell => cell.id == td.id).length > 1; // identical rows without a primary key, only one was changed
 		if (saved && !same) {
 			saved.pmaUrl = td.pmaUrl;
+			saved.pmaColumns = td.pmaColumns;
 			td.replaceWith(document.adoptNode(saved));
 			pmaNote('Saved.');
 		} else if (td.pmaUrl) { // the result of an SQL command can't be reloaded without running it again
-			td.textContent = input.value;
+			td.textContent = (toNull ? 'NULL' : input.value);
 			td.removeAttribute('id');
 			pmaNote('Saved. Run the query again to see the current rows.');
 		} else { // the primary key was changed, the row doesn't match the filter any more, it has a duplicate or it was added by Load more data
@@ -132,6 +169,7 @@ async function pmaSqlEdit(td) {
 			throw new Error('This cell cannot be edited. The row may have changed, run the query again.');
 		}
 		const cell = document.adoptNode(cells[0]);
+		cell.pmaColumns = pmaColumns(page);
 		cell.pmaUrl = url;
 		td.replaceWith(cell);
 		pmaEdit(cell, cell);
@@ -169,8 +207,9 @@ document.addEventListener('dblclick', event => {
 
 // Enter saves, Shift+Enter adds a new line, Esc cancels
 document.addEventListener('keydown', event => {
-	const input = event.target;
-	if (!input.pma || event.isComposing) {
+	const choices = event.target.closest('.pma-choices');
+	const input = (choices ? qs('input, textarea', choices.parentNode) : event.target);
+	if (!input.pma || event.isComposing || (choices && event.key == 'Enter')) {
 		return;
 	}
 	const td = input.closest('td');
@@ -190,8 +229,12 @@ document.addEventListener('keydown', event => {
 
 // leaving the cell saves it, switching to another window doesn't
 document.addEventListener('focusout', event => {
-	const input = event.target;
-	if (input.pma && document.activeElement !== input && input.isConnected && input.closest('td').id) {
+	const choices = event.target.closest('.pma-choices');
+	const input = (choices ? qs('input, textarea', choices.parentNode) : event.target);
+	if (input && input.pma && input.parentNode.contains(event.relatedTarget)) { // to the buttons
+		return;
+	}
+	if (input && input.pma && document.activeElement !== input && input.isConnected && input.closest('td').id) {
 		pmaSave(input.closest('td'), input);
 	}
 });
@@ -1058,8 +1101,35 @@ function pmaServersSetup() {
 	fill();
 }
 
+/** NULL checkbox on the edit page, Adminer has it only in the list of functions */
+function pmaNullBoxes() {
+	for (const select of qsa('#form select[name^="function["]')) {
+		if (![...select.options].some(option => option.value == 'NULL')) {
+			continue;
+		}
+		const box = ce('input', {type: 'checkbox'});
+		const label = ce('label', {className: 'pma-null'});
+		const sync = () => box.checked = (select.value == 'NULL');
+		const row = select.closest('tr');
+		let previous = '';
+		label.append(box, ' NULL');
+		row.lastElementChild.append(label);
+		box.onchange = () => {
+			previous = (select.value == 'NULL' ? previous : select.value);
+			select.value = (box.checked ? 'NULL' : previous);
+			select.dispatchEvent(new Event('change', {bubbles: true}));
+			sync();
+		};
+		for (const type of ['input', 'change', 'click']) { // typing a value turns NULL off
+			row.addEventListener(type, () => setTimeout(sync));
+		}
+		sync();
+	}
+}
+
 document.addEventListener('DOMContentLoaded', () => {
 	pmaServersSetup();
+	pmaNullBoxes();
 	pmaDataPage();
 	pmaOtherPages();
 	const data = qs('#table');

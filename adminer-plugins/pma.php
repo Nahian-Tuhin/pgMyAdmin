@@ -75,6 +75,13 @@ class AdminerPma extends Adminer\Plugin {
 
 	/** The tabs replace the links above table data and structure */
 	function selectLinks($tableStatus, $set = "") {
+		if (isset($_GET["select"])) { // pma.js offers true, false and NULL in the edited cell
+			$columns = array();
+			foreach (Adminer\fields($_GET["select"]) as $name => $field) {
+				$columns[] = array("name" => (string) $name, "null" => $field["null"], "bool" => $field["type"] == "boolean");
+			}
+			echo "<span id='pma-columns' data-columns='" . Adminer\h(json_encode($columns)) . "' hidden></span>\n";
+		}
 		return true;
 	}
 
@@ -300,6 +307,19 @@ WHERE contype IN ('u', 'x') AND conrelid = " . Adminer\q(Adminer\table($table)) 
 			}
 		}
 		return $create;
+	}
+
+	/** The NULL button in an edited cell */
+	function processInput($field, $value, $function = "") {
+		return (isset($_POST["pma_null"], $_POST["val"]) ? "NULL" : null);
+	}
+
+	/** PostgreSQL returns booleans as t and f */
+	function selectVal($val, $link, $field, $original) {
+		if (!$link && preg_match('~^bool(ean)?$~', $field["type"] ?? "") && ($val === "t" || $val === "f")) {
+			return "<span class='pma-bool-$val'>" . ($val == "t" ? "true" : "false") . "</span>";
+		}
+		return null;
 	}
 
 	function dumpData($table, $style, $query) {
